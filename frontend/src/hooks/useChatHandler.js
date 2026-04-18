@@ -33,7 +33,7 @@ export default function useChatHandler(pathway, chatStorage) {
   const messagesEndRef = useRef(null);
   const skipAutoSave = useRef(false);
 
-  const { profile, graph, baselineGraph, interventions, setInterventions, setGraph, startNewProfile } = pathway;
+  const { profile, graph, baselineGraph, interventions, setInterventions, setGraph, setProfile, setBaselineGraph, startNewProfile } = pathway;
   const { saveChat, getChat, setActiveChatId } = chatStorage;
 
   useEffect(() => {
@@ -126,11 +126,57 @@ export default function useChatHandler(pathway, chatStorage) {
         } else {
           const parsed = await parseProfile(text);
           if (!parsed.off_topic && !parsed.error && parsed.conditions?.length) {
-            setPendingProfile(parsed);
-            addMessage(
-              "system",
-              `It sounds like you might be describing someone new (${parsed.age || "unknown age"}, ${parsed.conditions.join(", ")}). Would you like to start a fresh session for them?`
+            const existing = new Set(profile.conditions);
+            const newConditions = parsed.conditions.filter((c) => !existing.has(c));
+
+            // Explicit "start over" language — offer a fresh session instead of merging.
+            const wantsNew = /\b(new patient|start over|different person|someone else|fresh (start|session)|reset|new profile|new person)\b/i.test(
+              text,
             );
+
+            if (newConditions.length === 0) {
+              // Nothing new — fall through to conversational reply.
+              const graphSummary = buildGraphSummary(graph);
+              const response = await chatAboutHealth(text, profile, graphSummary, messages);
+              addMessage("system", response);
+            } else if (wantsNew) {
+              setPendingProfile(parsed);
+              addMessage(
+                "system",
+                `Sounds like you want to start over (${parsed.age || "unknown age"}, ${parsed.conditions.join(", ")}). Confirm and I'll spin up a fresh session?`,
+              );
+            } else {
+              // Default: merge new conditions into the existing profile and regenerate.
+              const pretty = newConditions
+                .map((c) =>
+                  c
+                    .replace(/_/g, " ")
+                    .replace(/\b\w/g, (l) => l.toUpperCase()),
+                )
+                .join(", ");
+              addMessage("system", `Got it — adding ${pretty} to your pathway…`);
+
+              const updated = {
+                ...profile,
+                conditions: [...profile.conditions, ...newConditions],
+              };
+              setProfile(updated);
+
+              // Recompute baseline (no interventions) so intervention savings stay meaningful.
+              const newBaseline = await generatePathway(updated, [], 5);
+              setBaselineGraph(newBaseline);
+
+              const nextGraph =
+                interventions.length > 0
+                  ? await generatePathway(updated, interventions, 5)
+                  : newBaseline;
+              setGraph(nextGraph);
+
+              addMessage(
+                "system",
+                `Updated. Your pathway now includes ${updated.conditions.length} condition${updated.conditions.length === 1 ? "" : "s"}. Projected 5-year out-of-pocket is about $${Math.round(nextGraph.total_5yr_oop).toLocaleString()}.`,
+              );
+            }
           } else {
             const graphSummary = buildGraphSummary(graph);
             const response = await chatAboutHealth(text, profile, graphSummary, messages);
@@ -143,7 +189,7 @@ export default function useChatHandler(pathway, chatStorage) {
     }
 
     setIsProcessing(false);
-  }, [profile, interventions, baselineGraph, pendingProfile, startNewProfile, graph, messages, addMessage, setInterventions, setGraph]);
+  }, [profile, interventions, baselineGraph, pendingProfile, startNewProfile, graph, messages, addMessage, setInterventions, setGraph, setProfile, setBaselineGraph]);
 
   return {
     messages, setMessages,
