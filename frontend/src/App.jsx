@@ -15,6 +15,7 @@ import { useAuth } from "./contexts/AuthContext";
 import useChatStorage from "./hooks/useChatStorage";
 import useCarePathway from "./hooks/useCarePathway";
 import useChatHandler from "./hooks/useChatHandler";
+import exportChatPdf from "./utils/exportChatPdf";
 import "./App.css";
 
 function App() {
@@ -119,6 +120,23 @@ function App() {
     const stored = getChat(chatId);
     updateChat(chatId, { pinned: !stored?.pinned });
   }, [updateChat, getChat]);
+
+  const handleExportActive = useCallback(() => {
+    const stored = currentChatId ? getChat(currentChatId) : null;
+    const chat = stored || {
+      id: currentChatId || "session",
+      messages,
+      profile,
+      graph,
+      baselineGraph,
+      interventions,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    exportChatPdf(chat);
+  }, [currentChatId, getChat, messages, profile, graph, baselineGraph, interventions]);
+
+  const canExportActive = Boolean(graph && graph.nodes?.length > 0);
 
   const onPlanSelect = useCallback((planResult) => {
     handlePlanSelect(planResult);
@@ -244,6 +262,20 @@ function App() {
                         </svg>
                       </button>
                     )}
+                    {canExportActive && (
+                      <button
+                        className="chat-header-btn"
+                        onClick={handleExportActive}
+                        title="Export this conversation as a PDF"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                          <polyline points="7 10 12 15 17 10" />
+                          <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        Export
+                      </button>
+                    )}
                     {(profile || messages.length > 0) && (
                       <button className="chat-header-btn chat-header-btn-new" onClick={resetChat} title="Start a new conversation">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -262,6 +294,7 @@ function App() {
                     onDelete={handleDeleteChat}
                     onRename={handleRenameChat}
                     onPin={handlePinChat}
+                    onExport={exportChatPdf}
                   />
                 )}
                 <MessageList
